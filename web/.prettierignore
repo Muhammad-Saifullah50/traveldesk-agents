@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+build
+coverage
+package-lock.json
+next-env.d.ts
+tsconfig.tsbuildinfo
+public
+.agents
+skills-lock.json
+AGENTS.md
+.env*
+

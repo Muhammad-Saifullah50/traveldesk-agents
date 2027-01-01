@@ -1,0 +1,16 @@
+.next
+node_modules
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.agents
+skills-lock.json
+tsconfig.tsbuildinfo
+AGENTS.md
+README.md
+Dockerfile
+.dockerignore
+coverage
