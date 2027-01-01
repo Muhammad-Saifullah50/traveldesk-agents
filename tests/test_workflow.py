@@ -19,6 +19,7 @@ def _agents() -> TravelAgents:
         logistics_search=object(),  # type: ignore[arg-type]
         itinerary_planner=object(),  # type: ignore[arg-type]
         synthesizer=object(),  # type: ignore[arg-type]
+        clarifier=object(),  # type: ignore[arg-type]
     )
 
 

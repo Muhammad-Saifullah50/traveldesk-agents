@@ -24,12 +24,13 @@ async def _needs_approval(
     name_override="ask_user",
     description_override=(
         "Ask the traveler up to three essential clarifying questions and wait for "
-        "their answers before returning the trip specification. Only use this when "
-        "the answer changes the plan, such as missing exact dates that would enable "
-        "flight or hotel searches or a genuinely ambiguous destination. Never ask "
-        "for information already present in the request. Each item in questions is "
-        "an object with a short stable id (letters, digits, underscores or dashes), "
-        "a concise prompt, and optional suggested choices in an options string array."
+        "their answers before returning the trip specification. Use this when ambiguity "
+        "would materially affect the plan, including ambiguous dates, flight needs/origin, "
+        "hotel location/dates/guests, attraction priorities, or logistics constraints. "
+        "Never ask for information already provided, and do not ask about details the user "
+        "explicitly marked as flexible or already handled. Each item in questions is an "
+        "object with a short stable id (letters, digits, underscores or dashes), a concise "
+        "prompt, and optional suggested choices in an options string array."
     ),
     needs_approval=_needs_approval,
     strict_mode=False,

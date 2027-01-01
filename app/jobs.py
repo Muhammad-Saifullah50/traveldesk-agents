@@ -147,7 +147,17 @@ class PlanJobManager:
             await self._fail(job, "Planning was cancelled.")
             raise
         except Exception as exc:  # noqa: BLE001
-            logger.error("Travel planning request failed (%s).", type(exc).__name__)
+            name = type(exc).__name__
+            text = str(exc).lower()
+            logger.error("Travel planning request failed (%s).", name)
+            if "ratelimit" in name.lower() or "rate limit" in text or "429" in text:
+                message = "The AI model is temporarily rate-limited. Please wait a moment and try again."
+                await self._fail(job, message)
+                raise TravelPlanningError(message) from None
+            if "timeout" in name.lower() or "timeout" in text:
+                message = "The AI model took too long to respond. Please try again."
+                await self._fail(job, message)
+                raise TravelPlanningError(message) from None
             await self._fail(job, GENERIC_FAILURE)
             raise RuntimeError(GENERIC_FAILURE) from None
         else:
@@ -270,8 +280,21 @@ class PlanJobManager:
             await self._fail(job, "Planning was cancelled.")
             raise
         except Exception as exc:  # noqa: BLE001
-            logger.error("Travel planning job failed (%s).", type(exc).__name__)
-            await self._fail(job, GENERIC_FAILURE)
+            name = type(exc).__name__
+            text = str(exc).lower()
+            logger.error("Travel planning job failed (%s).", name)
+            if "ratelimit" in name.lower() or "rate limit" in text or "429" in text:
+                await self._fail(
+                    job,
+                    "The AI model is temporarily rate-limited. Please wait a moment and try again.",
+                )
+            elif "timeout" in name.lower() or "timeout" in text:
+                await self._fail(
+                    job,
+                    "The AI model took too long to respond. Please try again.",
+                )
+            else:
+                await self._fail(job, GENERIC_FAILURE)
         else:
             job.result = result
             job.usage = result.usage

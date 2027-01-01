@@ -24,6 +24,7 @@ from app.jobs import (
     JobNotFoundError,
     PlanJobManager,
 )
+from app.routers.bookings import router as bookings_router
 from app.store import (
     PostgresPlanStore,
     QuotaExceededError,
@@ -60,13 +61,14 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.include_router(bookings_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     expose_headers=[
         "Retry-After",
         "X-RateLimit-Limit",
@@ -144,7 +146,19 @@ async def create_plan(
             detail=str(exc),
         ) from exc
     except Exception as exc:
-        logger.error("Travel planning request failed (%s).", type(exc).__name__)
+        name = type(exc).__name__
+        text = str(exc).lower()
+        logger.error("Travel planning request failed (%s).", name)
+        if "ratelimit" in name.lower() or "rate limit" in text or "429" in text:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="The AI model is temporarily rate-limited. Please wait a moment and try again.",
+            ) from exc
+        if "timeout" in name.lower() or "timeout" in text:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="The AI model took too long to respond. Please try again.",
+            ) from exc
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Travel planning failed because an upstream service was unavailable.",

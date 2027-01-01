@@ -168,6 +168,8 @@ class PlanResponse(BaseModel):
     search_status: dict[str, str] = Field(default_factory=dict)
     search_notes: list[str] = Field(default_factory=list)
     usage: UsageSummary | None = None
+    flight_offers: list[dict[str, Any]] = Field(default_factory=list)
+    hotel_offers: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class QuotaResponse(BaseModel):
@@ -235,3 +237,6 @@ class TravelContext:
     clarification_rounds: int = 0
     clarification_answers: list[ClarificationAnswer] = field(default_factory=list)
     clarification_history: list[ClarificationExchange] = field(default_factory=list)
+    flight_offers: list[dict[str, Any]] = field(default_factory=list)
+    hotel_offers: list[dict[str, Any]] = field(default_factory=list)
+    booking_context: dict[str, Any] | None = None

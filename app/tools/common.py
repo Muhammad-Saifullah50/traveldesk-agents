@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from typing import Any
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class ProviderError(Exception):
@@ -17,15 +20,29 @@ async def get_json(
     params: dict[str, str | int],
     timeout: float,
 ) -> dict[str, Any]:
+    safe_params = {k: v for k, v in params.items() if k != "api_key"}
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
             payload = response.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "Provider HTTP error (%s) for %s params=%s",
+            exc.response.status_code,
+            url,
+            safe_params,
+        )
+        raise ProviderError("Search provider request failed.") from None
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Provider request failed for %s params=%s (%s)", url, safe_params, type(exc).__name__)
         raise ProviderError("Search provider request failed.") from None
 
-    if not isinstance(payload, dict) or payload.get("error"):
+    if not isinstance(payload, dict):
+        logger.warning("Provider returned non-object payload for %s params=%s", url, safe_params)
+        raise ProviderError("Search provider returned an unsuccessful response.")
+    if payload.get("error"):
+        logger.warning("Provider error for %s params=%s: %s", url, safe_params, payload.get("error"))
         raise ProviderError("Search provider returned an unsuccessful response.")
     return payload
 

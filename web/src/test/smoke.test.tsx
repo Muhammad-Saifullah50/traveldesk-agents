@@ -8,6 +8,11 @@ import { TripPlanner } from "@/components/TripPlanner";
 const smokeMocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   signOut: vi.fn(),
+  push: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: smokeMocks.push }),
 }));
 
 vi.mock("@clerk/nextjs", () => ({
@@ -39,7 +44,7 @@ describe("request-to-results smoke path", () => {
     render(<Home />);
 
     expect(
-      screen.getByRole("heading", { name: /go somewhere/i }),
+      screen.getByRole("heading", { name: /grounded travel briefs/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /start planning/i }),

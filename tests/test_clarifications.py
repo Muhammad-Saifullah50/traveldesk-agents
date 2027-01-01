@@ -165,6 +165,7 @@ def test_planning_session_pauses_then_resumes_with_answers() -> None:
             instructions="Write it.",
             model=model,
         ),
+        clarifier=Agent(name="Clarification Agent", instructions="Ask.", model=model),
     )
 
     async def scenario():
@@ -271,6 +272,7 @@ def test_planning_session_supports_two_rounds_then_auto_continues() -> None:
         logistics_search=Agent(name="Logistics Search Agent", model=model),
         itinerary_planner=Agent(name="Itinerary Planner", model=model),
         synthesizer=Agent(name="Travel Brief Synthesizer", model=model),
+        clarifier=Agent(name="Clarification Agent", instructions="Ask.", model=model),
     )
 
     async def scenario():

@@ -87,6 +87,30 @@ def _json_context(context: TravelContext, *, include_draft: bool = False) -> str
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _build_followup_prompt(
+    original_query: str, history: list[ClarificationExchange]
+) -> str:
+    """Rebuild an orchestrator prompt that includes clarification answers."""
+    lines = [f"Original trip request: {original_query}", "", "Traveler clarification answers:"]
+    for exchange in history:
+        for question in exchange.questions:
+            answer = next(
+                (a for a in exchange.answers if a.question_id == question.id),
+                None,
+            )
+            if answer is None:
+                continue
+            value = "No preference / use your best judgment." if answer.skipped else answer.answer
+            lines.append(f"- {question.prompt} Answer: {value}")
+    lines.extend(
+        [
+            "",
+            "Use these answers to complete the trip specification. Do not ask the same questions again.",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def _search_is_runnable(
     search_type: SearchType,
     context: TravelContext,
@@ -237,6 +261,179 @@ def _coerce_trip_spec(value: Any) -> TripSpec:
             "The trip parser returned an invalid trip specification."
         ) from exc
 
+_GENERIC_DESTINATIONS = {
+    "travel", "trip", "vacation", "holiday", "somewhere", "anywhere", "unknown", "tbd", "n/a",
+    "destination", "place", "not specified", "not provided", "unspecified", "ask_user", "tool",
+    "assistant", "system", "system_instruction", "null", "undefined", "default", "n.a.", "na",
+    "no destination", "any destination", "open", "undecided",
+}
+_GENERIC_ORIGINS = {
+    "user", "me", "my location", "unknown", "tbd", "n/a", "none", "not specified", "not provided",
+    "unspecified", "system_instruction", "system", "assistant", "tool", "ask_user", "origin",
+    "null", "undefined", "default", "n.a.", "na", "no origin", "departure city not provided",
+    "unspecified (departure city not provided)",
+}
+_PLACEHOLDER_DATES = {
+    "tbd", "unknown", "n/a", "none", "not specified", "not provided", "unspecified", "no dates",
+    "undecided", "default", "n.a.", "na",
+    "exact dates (i'll type them)", "exact dates (ill type them)", "i'll give dates",
+    "i will give dates", "i'll type them", "i will type them", "dates", "specific dates",
+}
+
+
+def _is_generic_destination(value: str) -> bool:
+    normalized = value.strip().lower()
+    return not normalized or normalized in _GENERIC_DESTINATIONS or _looks_like_tool_leak(normalized)
+
+
+def _is_generic_origin(value: str) -> bool:
+    normalized = value.strip().lower()
+    return not normalized or normalized in _GENERIC_ORIGINS or _looks_like_tool_leak(normalized)
+
+
+def _looks_like_tool_leak(value: str) -> bool:
+    normalized = value.strip().lower()
+    if not normalized:
+        return True
+    leak_tokens = {
+        "ask_user", "system_instruction", "tool_call", "function_call", "assistant", "system",
+        "<tool", "</tool", "json", "schema",
+    }
+    if any(token in normalized for token in leak_tokens):
+        return True
+    # Common LLM placeholder/cop-out values that are not real trip inputs.
+    placeholder_phrases = (
+        "not provided", "not specified", "unspecified", "departure city not provided",
+        "no preference provided", "user will provide", "to be determined",
+    )
+    return any(phrase in normalized for phrase in placeholder_phrases)
+
+
+def _is_vague_dates(value: str) -> bool:
+    normalized = value.strip().lower()
+    if not normalized or normalized in _PLACEHOLDER_DATES:
+        return True
+    if _looks_like_tool_leak(normalized):
+        return True
+    # Reject option-label artifacts that are not actual dates.
+    if "type them" in normalized or "i'll give" in normalized or "i will give" in normalized:
+        return True
+    # Accept explicit flexibility / undecided-but-real choices.
+    if normalized in {"flexible", "flexible / not sure yet", "not sure yet", "not decided yet"}:
+        return False
+    # Otherwise accept: user may have given real dates or a season/month.
+    return False
+
+
+def _missing_critical_fields(spec: TripSpec) -> list[str]:
+    missing: list[str] = []
+    suspicious = any(
+        _looks_like_tool_leak(value)
+        for value in (spec.destination, spec.origin, spec.dates)
+    )
+    if _is_generic_destination(spec.destination):
+        missing.append("a destination")
+    if _is_vague_dates(spec.dates) or (suspicious and "travel dates or a clear trip length/time window" not in missing):
+        if "travel dates or a clear trip length/time window" not in missing:
+            missing.append("travel dates or a clear trip length/time window")
+    # Origin matters only when flights are actually being planned.
+    if (SearchType.FLIGHTS in spec.search_plan and _is_generic_origin(spec.origin)) or (
+        suspicious and _is_generic_origin(spec.origin)
+    ):
+        msg = "your departure city/airport (or say flights are already booked)"
+        if msg not in missing:
+            missing.append(msg)
+    # If the spec looks like leaked tool/prompt tokens, force confirmation of the core fields.
+    if suspicious:
+        if "a destination" not in missing and _is_generic_destination(spec.destination):
+            pass
+        if "a destination" not in missing:
+            # destination looked non-generic but whole spec is suspicious; still confirm.
+            missing.insert(0, "a destination")
+        # Ensure origin is asked for when flights are planned or origin is garbage.
+        if SearchType.FLIGHTS in spec.search_plan:
+            msg = "your departure city/airport (or say flights are already booked)"
+            if msg not in missing:
+                missing.append(msg)
+    # de-dupe while preserving order
+    deduped: list[str] = []
+    for item in missing:
+        if item not in deduped:
+            deduped.append(item)
+    return deduped
+
+
+def _query_mentions_destination(query: str) -> bool:
+    q = query.strip().lower()
+    # Remove common trip-planning boilerplate; if something meaningful remains, the
+    # user likely named a destination/place.
+    stripped = re.sub(r"[^a-z0-9\s]", " ", q)
+    stripped = re.sub(
+        r"\b(plan|a|an|the|trip|travel|to|for|me|please|i|want|would|like|go|on|vacation|holiday|"
+        r"somewhere|anywhere|week|weeks|days|day|month|months|next|this|coming|budget|mid|range|luxury|"
+        r"cheap|with|family|friends|solo|couple)\b",
+        " ",
+        stripped,
+    )
+    return bool(stripped.strip())
+
+
+def _fallback_clarification_questions(spec: TripSpec, missing: list[str], *, original_query: str = "") -> list[ClarificationQuestion]:
+    """Build deterministic clarification questions when the model skips asking.
+
+    This keeps the UX conversational (ask, don't guess) even if the model
+    returns a placeholder TripSpec instead of using ask_user.
+    """
+    questions: list[ClarificationQuestion] = []
+    suspicious = any(_looks_like_tool_leak(v) for v in (spec.destination, spec.origin, spec.dates))
+
+    ask_destination = _is_generic_destination(spec.destination) or (suspicious and "a destination" in missing)
+    # If the user already named a place in the query but the model dropped it, don't ask them to repeat it.
+    if ask_destination and original_query and _query_mentions_destination(original_query) and not _is_generic_destination(original_query):
+        ask_destination = False
+
+    if ask_destination:
+        questions.append(
+            ClarificationQuestion(
+                id="destination",
+                prompt="Where would you like to go? (City/country or region)",
+                options=[],
+            )
+        )
+    if _is_vague_dates(spec.dates) or (suspicious and any("dates" in m for m in missing)):
+        questions.append(
+            ClarificationQuestion(
+                id="dates",
+                prompt="When do you want to travel, and for how long? (Type exact dates if you have them, e.g. 2027-06-10 to 2027-06-17.)",
+                options=[
+                    "Flexible / not sure yet",
+                    "Not decided yet",
+                ],
+            )
+        )
+    if (
+        (SearchType.FLIGHTS in spec.search_plan and _is_generic_origin(spec.origin))
+        or (suspicious and any("departure city" in m for m in missing))
+    ):
+        questions.append(
+            ClarificationQuestion(
+                id="origin",
+                prompt="Where will you be traveling from? (City or airport). If flights are already booked, tell me.",
+                options=["Flights are already booked"],
+            )
+        )
+
+    # Generic catch-all if we somehow got here without a specific field.
+    if not questions:
+        questions.append(
+            ClarificationQuestion(
+                id="details",
+                prompt="Could you share a destination, your travel dates (or trip length), and where you're traveling from?",
+                options=[],
+            )
+        )
+    return questions[:MAX_QUESTIONS_PER_ROUND]
+
 
 def _interruption_name(item: Any) -> str | None:
     name = getattr(item, "tool_name", None)
@@ -322,13 +519,16 @@ class PlanningSession:
     _interruptions: list[Any] = field(init=False, default_factory=list)
     _started: bool = field(init=False, default=False)
     _finished: bool = field(init=False, default=False)
+    _fallback_waiting: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         self.context = TravelContext(user_query=self.query)
 
     @property
     def waiting_for_answers(self) -> bool:
-        return self._state is not None and bool(self._interruptions)
+        return self._fallback_waiting or (
+            self._state is not None and bool(self._interruptions)
+        )
 
     async def _run_agent(self, agent: Any, agent_input: Any) -> Any:
         with usage_scope(getattr(agent, "name", None) or "Travel Agent"):
@@ -347,7 +547,7 @@ class PlanningSession:
         return await self._handle_orchestrator_result(result)
 
     async def submit_answers(self, answers: list[ClarificationAnswer]) -> PlanResponse:
-        if not self.waiting_for_answers or self._state is None:
+        if not self.waiting_for_answers:
             raise TravelPlanningError(
                 "This planning session is not waiting for clarification answers."
             )
@@ -357,6 +557,24 @@ class PlanningSession:
             exchange.answers = list(answers)
             exchange.answered_at = datetime.now(UTC)
 
+        # Fallback clarification: no tool-interrupt state to resume, so re-run the
+        # orchestrator with the original request plus the user's answers.
+        if self._fallback_waiting:
+            self._fallback_waiting = False
+            _emit(
+                self.on_progress,
+                "parse",
+                "running",
+                "Applying your answers to the trip request…",
+            )
+            prompt = _build_followup_prompt(self.query, self.context.clarification_history)
+            result = await self._run_agent(self.agents.orchestrator, prompt)
+            return await self._handle_orchestrator_result(result)
+
+        if self._state is None:
+            raise TravelPlanningError(
+                "This planning session is not waiting for clarification answers."
+            )
         state = self._state
         for interruption in self._interruptions:
             state.approve(interruption)
@@ -370,6 +588,47 @@ class PlanningSession:
         )
         result = await self._run_agent(self.agents.orchestrator, state)
         return await self._handle_orchestrator_result(result)
+
+    async def _generate_clarification_questions(
+        self, spec: TripSpec, missing: list[str]
+    ) -> list[ClarificationQuestion]:
+        """Ask the model for dynamic clarification questions; fall back to deterministic ones."""
+        prompt = json.dumps(
+            {
+                "original_request": self.query,
+                "parsed_trip_spec": spec.model_dump(mode="json"),
+                "missing_or_unclear": missing,
+                "instructions": (
+                    "Ask only for the missing/unclear details. "
+                    "Do not ask for information already present. "
+                    "Return 1-3 questions."
+                ),
+            },
+            ensure_ascii=False,
+        )
+        try:
+            result = await self._run_agent(self.agents.clarifier, prompt)
+            output = result.final_output
+            questions = getattr(output, "questions", None)
+            if isinstance(questions, list) and questions:
+                cleaned: list[ClarificationQuestion] = []
+                seen: set[str] = set()
+                for q in questions[:MAX_QUESTIONS_PER_ROUND]:
+                    if not isinstance(q, ClarificationQuestion):
+                        try:
+                            q = ClarificationQuestion.model_validate(q)
+                        except Exception:  # noqa: BLE001
+                            continue
+                    if q.id in seen:
+                        continue
+                    seen.add(q.id)
+                    cleaned.append(q)
+                if cleaned:
+                    return cleaned
+        except Exception:  # noqa: BLE001
+            logger.warning("Dynamic clarification question generation failed; using fallback.")
+
+        return _fallback_clarification_questions(spec, missing, original_query=self.query)
 
     async def _handle_orchestrator_result(self, result: Any) -> PlanResponse:
         interruptions = list(getattr(result, "interruptions", None) or [])
@@ -397,7 +656,46 @@ class PlanningSession:
             )
             raise ClarificationRequired(questions)
 
-        self.context.spec = _coerce_trip_spec(result.final_output)
+        spec = _coerce_trip_spec(result.final_output)
+        missing = _missing_critical_fields(spec)
+        if missing:
+            if self.clarification_enabled:
+                if self.context.clarification_rounds >= MAX_CLARIFICATION_ROUNDS:
+                    message = (
+                        "I still need a bit more detail before planning this trip: "
+                        + "; ".join(missing)
+                        + "."
+                    )
+                    _emit(self.on_progress, "parse", "failed", "More trip details needed")
+                    raise TravelPlanningError(message)
+                questions = await self._generate_clarification_questions(spec, missing)
+                self.context.clarification_rounds += 1
+                self.context.clarification_history.append(
+                    ClarificationExchange(
+                        round=self.context.clarification_rounds,
+                        questions=questions,
+                        asked_at=datetime.now(UTC),
+                    )
+                )
+                self._fallback_waiting = True
+                self._state = None
+                self._interruptions = []
+                _emit(
+                    self.on_progress,
+                    "parse",
+                    "needs_input",
+                    "Waiting for your answers",
+                )
+                raise ClarificationRequired(questions)
+            # Non-interactive (sync / tests without clarification): fail safely.
+            message = (
+                "I need a bit more detail before planning this trip: "
+                + "; ".join(missing)
+                + ". Please include a destination, travel dates or trip length, where you're traveling from, and any must-haves."
+            )
+            _emit(self.on_progress, "parse", "failed", "More trip details needed")
+            raise TravelPlanningError(message)
+        self.context.spec = spec
         _emit(
             self.on_progress,
             "parse",
@@ -468,6 +766,8 @@ class PlanningSession:
             search_status=dict(self.context.search_status),
             search_notes=list(self.context.search_notes),
             usage=self.tracker.summary(),
+            flight_offers=list(self.context.flight_offers),
+            hotel_offers=list(self.context.hotel_offers),
         )
 
 

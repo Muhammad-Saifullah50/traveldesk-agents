@@ -74,7 +74,7 @@ describe("AccountControls", () => {
 
     const { container } = render(<AccountControls />);
 
-    expect(container.querySelector(".account-controls")).toBeInTheDocument();
+    expect(container.firstChild).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

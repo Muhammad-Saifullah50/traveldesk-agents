@@ -467,7 +467,7 @@ describe("TripPlanner", () => {
     await submitTrip();
 
     expect(
-      await screen.findByLabelText("LLM usage", {}, { timeout: 4000 }),
+      await screen.findByLabelText("Live usage", {}, { timeout: 4000 }),
     ).toHaveTextContent("Unavailable");
   });
 
@@ -522,7 +522,7 @@ describe("TripPlanner", () => {
     const user = await submitTrip();
 
     expect(
-      await screen.findByText("Help us fill in the blanks."),
+      await screen.findByText(/A few quick questions to sharpen your brief/),
     ).toBeInTheDocument();
     expect(
       screen.getAllByText("Which exact dates are you travelling?").length,
@@ -534,10 +534,10 @@ describe("TripPlanner", () => {
 
     await user.click(screen.getByRole("button", { name: "Flexible" }));
     await user.click(
-      screen.getAllByRole("button", { name: /use best judgment/i })[1],
+      screen.getAllByRole('checkbox', { name: /use best judgment/i })[1],
     );
     await user.click(
-      screen.getByRole("button", { name: /continue planning/i }),
+      screen.getByRole("button", { name: /continue building brief/i }),
     );
 
     expect(
@@ -558,7 +558,7 @@ describe("TripPlanner", () => {
     );
     expect(answerCalls).toHaveLength(1);
     expect(callsTo(calls, "POST", /^\/plan\/jobs$/)).toHaveLength(1);
-    expect(screen.getByText(/8 of 10 plans left today/)).toBeInTheDocument();
+    expect(screen.getAllByText(/8 of 10 plans left today/).length).toBeGreaterThan(0);
   });
 
   it("requires an answer or best-judgment skip before continuing", async () => {
@@ -582,10 +582,10 @@ describe("TripPlanner", () => {
     await submitTrip();
 
     expect(
-      await screen.findByText("Help us fill in the blanks."),
+      await screen.findByText(/A few quick questions to sharpen your brief/),
     ).toBeInTheDocument();
     await user.click(
-      screen.getByRole("button", { name: /continue planning/i }),
+      screen.getByRole("button", { name: /continue building brief/i }),
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -641,9 +641,9 @@ describe("TripPlanner", () => {
     );
   });
 
-  it("loads quota and recent trips, and opens a saved trip", async () => {
+  it("loads quota and recent trips, and links to the saved trip page", async () => {
     clerkMocks.getToken.mockResolvedValue("session-token");
-    const calls = installApi({
+    installApi({
       trips: () =>
         jsonResponse([
           {
@@ -657,41 +657,16 @@ describe("TripPlanner", () => {
             cost_usd: null,
           },
         ]),
-      tripDetail: (id) =>
-        jsonResponse(
-          jobPayload({
-            id,
-            usage: null,
-            result: { ...successPayload, usage: null },
-          }),
-        ),
     });
-    const user = userEvent.setup();
     render(<TripPlanner />);
 
-    expect(await screen.findByText(/9 of 10 plans left today/)).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Recent trips" })).toBeInTheDocument;
-    const openButton = await screen.findByRole("button", {
-      name: "Open trip to Lisbon",
+    expect((await screen.findAllByText(/9 of 10 plans left today/)).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("heading", { name: "Recent trips" })).toBeInTheDocument();
+    const openLink = await screen.findByRole("link", {
+      name: /Karachi → Lisbon/i,
     });
-    expect(openButton).toHaveTextContent("1,500 tokens");
-    expect(openButton).toHaveTextContent("cost unavailable");
-
-    await user.click(openButton);
-
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText("LLM usage")).not.toBeInTheDocument();
-    const detailCalls = callsTo(
-      calls,
-      "GET",
-      /^\/plan\/trips\/plan_saved_1$/,
-    );
-    expect(detailCalls).toHaveLength(1);
-    expect(detailCalls[0].headers).toEqual({
-      Authorization: "Bearer session-token",
-    });
+    expect(openLink).toHaveAttribute("href", "/plan/plan_saved_1");
+    expect(openLink).toHaveTextContent("1,500 tokens");
   });
 
   it("refreshes quota and trips after a job succeeds", async () => {
@@ -729,11 +704,9 @@ describe("TripPlanner", () => {
     });
     render(<TripPlanner />);
 
+    expect((await screen.findAllByText(/9 of 10 plans left today/)).length).toBeGreaterThan(0);
     expect(
-      await screen.findByText(/9 of 10 plans left today/),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(/No completed trips yet/),
+      await screen.findByText(/No saved trips yet/),
     ).toBeInTheDocument();
 
     await submitTrip();
@@ -746,12 +719,12 @@ describe("TripPlanner", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole("button", { name: "Open trip to Lisbon" }),
+      await screen.findByRole("link", { name: /Karachi → Lisbon/ }),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        screen.getByText(/8 of 10 plans left today/),
-      ).toBeInTheDocument(),
+        screen.getAllByText(/8 of 10 plans left today/).length,
+      ).toBeGreaterThan(0),
     );
   });
 
@@ -877,6 +850,7 @@ describe("TripPlanner", () => {
       "Travel planning failed because an upstream service was unavailable.",
     );
 
+    // Keep the same draft and submit again after the failed attempt.
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /build my trip plan/i }));
