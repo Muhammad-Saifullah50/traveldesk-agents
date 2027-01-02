@@ -22,10 +22,25 @@ services:
       CLERK_AUDIENCE: ${CLERK_AUDIENCE:-}
       CLERK_AUTHORIZED_PARTIES: '${CLERK_AUTHORIZED_PARTIES:-["http://localhost:3000"]}'
       ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-["http://localhost:3000"]}'
+      APP_ENV: ${APP_ENV:-production}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      PROMPT_VERSION: ${PROMPT_VERSION:-2026-05-13}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OPENROUTER_MODEL_ALLOWLIST: '${OPENROUTER_MODEL_ALLOWLIST:-[]}'
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-32768}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+      ENABLE_METRICS: ${ENABLE_METRICS:-true}
+      ENABLE_TRACING: ${ENABLE_TRACING:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-traveldesk-api}
+      EXPOSE_ERROR_DETAILS: ${EXPOSE_ERROR_DETAILS:-false}
     ports:
       - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     networks:
       - traveldesk
+    security_opt:
+      - no-new-privileges:true
+    init: true
     healthcheck:
       test:
         - CMD

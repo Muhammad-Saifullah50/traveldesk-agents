@@ -137,6 +137,10 @@ def create_agents(
         raise AgentConfigurationError(
             "OPENROUTER_MODEL must use LiteLLM's openrouter/<provider>/<model> format."
         )
+    if not settings.model_is_allowed(settings.openrouter_model):
+        raise AgentConfigurationError(
+            "OPENROUTER_MODEL is not in OPENROUTER_MODEL_ALLOWLIST."
+        )
 
     model_kwargs = {
         "model": settings.openrouter_model,

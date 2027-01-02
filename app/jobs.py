@@ -18,6 +18,7 @@ from app.context import (
     QuotaResponse,
     TripSummary,
 )
+from app.observability import metrics
 from app.store import (
     PlanRecord,
     PlanStore,
@@ -302,6 +303,11 @@ class PlanJobManager:
             job.status = "succeeded"
             job.updated_at = self._now()
             job.completed_at = job.updated_at
+            metrics.plan_jobs_total["succeeded"] += 1
+            if job.usage is not None:
+                metrics.llm_tokens_total += job.usage.total_tokens
+                if job.usage.cost_usd is not None:
+                    metrics.llm_cost_usd_total += job.usage.cost_usd
             await self._persist(job)
 
     def _progress_callback(self, job: _Job) -> Callable[[str, str, str | None], None]:
@@ -322,6 +328,7 @@ class PlanJobManager:
         job.questions = []
         job.updated_at = self._now()
         job.completed_at = job.updated_at
+        metrics.plan_jobs_total["failed"] += 1
         for step in job.steps:
             if step.status in {"running", "needs_input"}:
                 step.status = "failed"

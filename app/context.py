@@ -159,6 +159,14 @@ class UsageSummary(BaseModel):
     by_agent: list[AgentUsage] = Field(default_factory=list)
 
 
+class PlanMetadata(BaseModel):
+    """Operational metadata for reproducibility and debugging."""
+
+    model: str | None = None
+    prompt_version: str | None = None
+    app_version: str | None = None
+
+
 class PlanResponse(BaseModel):
     """Successful response contract for POST /plan and finished planning jobs."""
 
@@ -168,6 +176,7 @@ class PlanResponse(BaseModel):
     search_status: dict[str, str] = Field(default_factory=dict)
     search_notes: list[str] = Field(default_factory=list)
     usage: UsageSummary | None = None
+    metadata: PlanMetadata | None = None
 
 
 class QuotaResponse(BaseModel):

@@ -21,6 +21,7 @@ from app.context import (
     ClarificationAnswer,
     ClarificationExchange,
     ClarificationQuestion,
+    PlanMetadata,
     PlanResponse,
     SearchType,
     TravelContext,
@@ -891,6 +892,11 @@ class PlanningSession:
             search_status=dict(self.context.search_status),
             search_notes=list(self.context.search_notes),
             usage=self.tracker.summary(),
+            metadata=PlanMetadata(
+                model=self.settings.openrouter_model,
+                prompt_version=self.settings.prompt_version,
+                app_version=self.settings.app_version,
+            ),
         )
 
 
