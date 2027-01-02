@@ -191,8 +191,9 @@ def test_flight_tool_tolerates_malformed_provider_results(monkeypatch) -> None:
     result = json.loads(output)
     assert result["status"] == "completed"
     assert result["results"][0]["airlines"] == ["Example Air"]
-    assert result["results"][0]["origin_airport"] is None
-    assert result["results"][0]["destination_airport"] == "IST"
+    # Malformed airport objects are not extractable; tool falls back to spec endpoints.
+    assert result["results"][0]["origin_airport"] == "Karachi"
+    assert result["results"][0]["destination_airport"] == "Istanbul"
     assert result["results"][0]["layovers"] == ["Istanbul"]
 
 
@@ -256,7 +257,7 @@ def test_provider_errors_are_isolated_as_unavailable(monkeypatch) -> None:
         "app.tools.tavily_tool.get_settings",
         lambda: Settings(tavily_api_key="test-tavily-key"),
     )
-    monkeypatch.setattr("app.tools.serpapi_tool.get_json", failing_get_json)
+    monkeypatch.setattr("app.providers.serpapi_search.get_json", failing_get_json)
     monkeypatch.setattr("app.tools.tavily_tool.post_json", failing_post_json)
 
     flight_context = _context(

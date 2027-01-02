@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useAuth } from "@clerk/nextjs";
 import { AccountControls } from "@/components/AccountControls";
-import { BookingPanel } from "@/components/BookingPanel";
 
 const MAX_QUERY_LENGTH = 2_000;
 const POLL_INTERVAL_MS = 1_000;
@@ -16,24 +16,6 @@ const GENERIC_FAILURE =
   "Travel planning failed because an upstream service was unavailable.";
 const EXAMPLE_REQUEST =
   "Plan a 5-day food and culture trip to Lisbon in September for two people, with a mid-range budget. We love local markets, architecture, and easy day trips.";
-
-const DEMO_PROMPTS = [
-  {
-    label: "Ambiguous (asks questions)",
-    prompt:
-      "I want to plan a trip to Japan next spring for about a week. Keep it nice but not too expensive. I like food and culture.",
-  },
-  {
-    label: "Full dates (flights+hotels+report)",
-    prompt:
-      "Plan a trip from Karachi to Istanbul from 2026-11-10 to 2026-11-16 for 2 adults, mid-range budget. Interests: history, food, and waterfront neighborhoods. Include flights, hotels, top attractions, and local logistics/weather. Draft a complete day-by-day travel brief with price estimates and booking-ready options.",
-  },
-  {
-    label: "No flights (hotels+local plan)",
-    prompt:
-      "My flights are already booked. Plan a 4-day Dubai trip from 2026-12-03 to 2026-12-07, luxury budget, interests: shopping, beaches, and modern architecture. Include hotel options, attractions, local transport/weather tips, and a polished itinerary.",
-  },
-];
 
 type TripSpec = {
   origin: string;
@@ -80,8 +62,6 @@ type ClarificationAnswer = {
   skipped: boolean;
 };
 
-type Offer = Record<string, unknown> & { offer_id?: string; kind?: string };
-
 type PlanResponse = {
   status: "success";
   spec: TripSpec;
@@ -89,8 +69,6 @@ type PlanResponse = {
   search_status?: Record<string, string>;
   search_notes?: string[];
   usage?: UsageSummary | null;
-  flight_offers?: Offer[];
-  hotel_offers?: Offer[];
 };
 
 type JobStatus = "pending" | "running" | "needs_input" | "succeeded" | "failed";
@@ -334,15 +312,6 @@ async function fetchSideData(getToken: TokenGetter): Promise<{
   return { quota, trips };
 }
 
-function SpecItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="spec-item">
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
-}
-
 function UsageCard({
   usage,
   title = "LLM usage",
@@ -424,13 +393,12 @@ function StepIcon({ status }: { status: StepStatus }) {
 
 export function TripPlanner() {
   const { getToken } = useAuth();
-  const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
+  const router = useRouter();
+  const [query, setQuery] = useState(() => {
+    if (typeof window === "undefined") return "";
     const q = new URLSearchParams(window.location.search).get("q");
-    if (q && q.trim()) setQuery(q.trim().slice(0, MAX_QUERY_LENGTH));
-  }, []);
+    return q && q.trim() ? q.trim().slice(0, MAX_QUERY_LENGTH) : "";
+  });
   const [job, setJob] = useState<PlanJob | null>(null);
   const [result, setResult] = useState<PlanResponse | null>(null);
   const [error, setError] = useState("");
@@ -548,11 +516,9 @@ export function TripPlanner() {
     if (!current.result || !isPlanResponse(current.result)) {
       throw new Error(UNEXPECTED_RESPONSE);
     }
-    setResult({
-      ...current.result,
-      usage: current.result.usage ?? current.usage ?? null,
-    });
     void refreshSideData();
+    router.push(`/plan/${encodeURIComponent(current.id)}`);
+    return;
   }
 
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
@@ -662,7 +628,7 @@ export function TripPlanner() {
           : current,
       );
 
-      let current = startPayload;
+      const current = startPayload;
       setJob(current);
       await continueJob(current, runId);
     } catch (requestError) {
@@ -1148,14 +1114,6 @@ export function TripPlanner() {
                         </ul>
                       </div>
                     )}
-
-                    {job && (result.flight_offers?.length || result.hotel_offers?.length) ? (
-                      <BookingPanel
-                        sessionId={job.id}
-                        flightOffers={result.flight_offers ?? []}
-                        hotelOffers={result.hotel_offers ?? []}
-                      />
-                    ) : null}
 
                     {result.usage && <UsageCard usage={result.usage} />}
                   </aside>

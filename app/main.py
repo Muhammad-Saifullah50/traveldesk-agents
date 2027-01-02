@@ -24,7 +24,6 @@ from app.jobs import (
     JobNotFoundError,
     PlanJobManager,
 )
-from app.routers.bookings import router as bookings_router
 from app.store import (
     PostgresPlanStore,
     QuotaExceededError,
@@ -61,14 +60,13 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
-app.include_router(bookings_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
         "Retry-After",
         "X-RateLimit-Limit",

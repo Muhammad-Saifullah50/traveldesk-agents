@@ -6,7 +6,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useAuth } from "@clerk/nextjs";
 import { AccountControls } from "@/components/AccountControls";
-import { BookingPanel } from "@/components/BookingPanel";
 
 type TripSpec = {
   origin: string;
@@ -41,8 +40,6 @@ type UsageSummary = {
   by_agent: AgentUsage[];
 };
 
-type Offer = Record<string, unknown> & { offer_id?: string; kind?: string };
-
 type PlanResponse = {
   status: "success";
   spec: TripSpec;
@@ -50,8 +47,6 @@ type PlanResponse = {
   search_status?: Record<string, string>;
   search_notes?: string[];
   usage?: UsageSummary | null;
-  flight_offers?: Offer[];
-  hotel_offers?: Offer[];
 };
 
 type JobStatus = "pending" | "running" | "needs_input" | "succeeded" | "failed";
@@ -98,11 +93,6 @@ function getErrorMessage(payload: unknown, fallback: string) {
   return fallback;
 }
 
-function isUsageSummary(value: unknown): value is UsageSummary {
-  if (!value || typeof value !== "object") return false;
-  const u = value as Partial<UsageSummary>;
-  return typeof u.requests === "number" && typeof u.total_tokens === "number" && Array.isArray(u.by_agent);
-}
 
 function isPlanResponse(value: unknown): value is PlanResponse {
   if (!value || typeof value !== "object") return false;
@@ -311,14 +301,6 @@ export function TripPlanView({ planId }: { planId: string }) {
                     </ul>
                   </div>
                 )}
-
-                {job && result && (result.flight_offers?.length || result.hotel_offers?.length) ? (
-                  <BookingPanel
-                    sessionId={job.id}
-                    flightOffers={result.flight_offers ?? []}
-                    hotelOffers={result.hotel_offers ?? []}
-                  />
-                ) : null}
 
                 {usage && <UsageCard usage={usage} />}
               </aside>

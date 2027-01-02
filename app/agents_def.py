@@ -3,10 +3,9 @@ from typing import Any
 
 from agents import Agent, ModelSettings, set_tracing_disabled
 from agents.extensions.models.litellm_model import LitellmModel
-
-from app.config import Settings
 from pydantic import BaseModel, Field
 
+from app.config import Settings
 from app.context import ClarificationQuestion, TravelContext, TripSpec
 from app.tools.clarification_tool import ask_user
 from app.tools.serpapi_tool import search_flights, search_hotels

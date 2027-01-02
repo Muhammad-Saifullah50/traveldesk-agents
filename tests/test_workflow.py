@@ -122,7 +122,7 @@ def test_plan_trip_skips_dated_provider_searches_when_dates_are_ambiguous(
             called_searches.append(starting_agent)
             return SimpleNamespace(final_output="Search complete.")
         if starting_agent is agents.itinerary_planner:
-            assert any("explicit travel date" in note for note in context.search_notes)
+            assert any("travel date" in note for note in context.search_notes)
             assert any(
                 "check-in and check-out" in note for note in context.search_notes
             )

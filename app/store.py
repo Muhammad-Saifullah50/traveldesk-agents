@@ -29,11 +29,13 @@ logger = logging.getLogger(__name__)
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
+
 def _load_schema_sql() -> str:
     parts: list[str] = []
     for path in sorted(_MIGRATIONS_DIR.glob("*.sql")):
         parts.append(path.read_text(encoding="utf-8"))
     return "\n".join(parts)
+
 
 _SCHEMA_SQL = _load_schema_sql()
 

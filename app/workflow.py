@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -29,7 +30,7 @@ from app.tools.clarification_tool import (
     MAX_CLARIFICATION_ROUNDS,
     MAX_QUESTIONS_PER_ROUND,
 )
-from app.tools.common import explicit_iso_dates, record_search_note
+from app.tools.common import record_search_note, resolve_travel_dates
 from app.usage import UsageTracker, usage_scope
 
 logger = logging.getLogger(__name__)
@@ -91,7 +92,11 @@ def _build_followup_prompt(
     original_query: str, history: list[ClarificationExchange]
 ) -> str:
     """Rebuild an orchestrator prompt that includes clarification answers."""
-    lines = [f"Original trip request: {original_query}", "", "Traveler clarification answers:"]
+    lines = [
+        f"Original trip request: {original_query}",
+        "",
+        "Traveler clarification answers:",
+    ]
     for exchange in history:
         for question in exchange.questions:
             answer = next(
@@ -100,7 +105,11 @@ def _build_followup_prompt(
             )
             if answer is None:
                 continue
-            value = "No preference / use your best judgment." if answer.skipped else answer.answer
+            value = (
+                "No preference / use your best judgment."
+                if answer.skipped
+                else answer.answer
+            )
             lines.append(f"- {question.prompt} Answer: {value}")
     lines.extend(
         [
@@ -121,14 +130,14 @@ def _search_is_runnable(
         return False
 
     if search_type in {SearchType.FLIGHTS, SearchType.HOTELS}:
-        dates = explicit_iso_dates(spec.dates)
+        dates = resolve_travel_dates(spec.dates)
         minimum_dates = 1 if search_type is SearchType.FLIGHTS else 2
         if len(dates) < minimum_dates:
             context.search_status[search_type.value] = "skipped"
             record_search_note(
                 context,
                 (
-                    "Flight search skipped because no explicit travel date was provided."
+                    "Flight search skipped because no recognizable travel date was provided."
                     if search_type is SearchType.FLIGHTS
                     else "Hotel search skipped because explicit check-in and check-out dates were not provided."
                 ),
@@ -261,34 +270,103 @@ def _coerce_trip_spec(value: Any) -> TripSpec:
             "The trip parser returned an invalid trip specification."
         ) from exc
 
+
 _GENERIC_DESTINATIONS = {
-    "travel", "trip", "vacation", "holiday", "somewhere", "anywhere", "unknown", "tbd", "n/a",
-    "destination", "place", "not specified", "not provided", "unspecified", "ask_user", "tool",
-    "assistant", "system", "system_instruction", "null", "undefined", "default", "n.a.", "na",
-    "no destination", "any destination", "open", "undecided",
+    "travel",
+    "trip",
+    "vacation",
+    "holiday",
+    "somewhere",
+    "anywhere",
+    "unknown",
+    "tbd",
+    "n/a",
+    "destination",
+    "place",
+    "not specified",
+    "not provided",
+    "unspecified",
+    "ask_user",
+    "tool",
+    "assistant",
+    "system",
+    "system_instruction",
+    "null",
+    "undefined",
+    "default",
+    "n.a.",
+    "na",
+    "no destination",
+    "any destination",
+    "open",
+    "undecided",
 }
 _GENERIC_ORIGINS = {
-    "user", "me", "my location", "unknown", "tbd", "n/a", "none", "not specified", "not provided",
-    "unspecified", "system_instruction", "system", "assistant", "tool", "ask_user", "origin",
-    "null", "undefined", "default", "n.a.", "na", "no origin", "departure city not provided",
+    "user",
+    "me",
+    "my location",
+    "unknown",
+    "tbd",
+    "n/a",
+    "none",
+    "not specified",
+    "not provided",
+    "unspecified",
+    "system_instruction",
+    "system",
+    "assistant",
+    "tool",
+    "ask_user",
+    "origin",
+    "null",
+    "undefined",
+    "default",
+    "n.a.",
+    "na",
+    "no origin",
+    "departure city not provided",
     "unspecified (departure city not provided)",
 }
 _PLACEHOLDER_DATES = {
-    "tbd", "unknown", "n/a", "none", "not specified", "not provided", "unspecified", "no dates",
-    "undecided", "default", "n.a.", "na",
-    "exact dates (i'll type them)", "exact dates (ill type them)", "i'll give dates",
-    "i will give dates", "i'll type them", "i will type them", "dates", "specific dates",
+    "tbd",
+    "unknown",
+    "n/a",
+    "none",
+    "not specified",
+    "not provided",
+    "unspecified",
+    "no dates",
+    "undecided",
+    "default",
+    "n.a.",
+    "na",
+    "exact dates (i'll type them)",
+    "exact dates (ill type them)",
+    "i'll give dates",
+    "i will give dates",
+    "i'll type them",
+    "i will type them",
+    "dates",
+    "specific dates",
 }
 
 
 def _is_generic_destination(value: str) -> bool:
     normalized = value.strip().lower()
-    return not normalized or normalized in _GENERIC_DESTINATIONS or _looks_like_tool_leak(normalized)
+    return (
+        not normalized
+        or normalized in _GENERIC_DESTINATIONS
+        or _looks_like_tool_leak(normalized)
+    )
 
 
 def _is_generic_origin(value: str) -> bool:
     normalized = value.strip().lower()
-    return not normalized or normalized in _GENERIC_ORIGINS or _looks_like_tool_leak(normalized)
+    return (
+        not normalized
+        or normalized in _GENERIC_ORIGINS
+        or _looks_like_tool_leak(normalized)
+    )
 
 
 def _looks_like_tool_leak(value: str) -> bool:
@@ -296,15 +374,28 @@ def _looks_like_tool_leak(value: str) -> bool:
     if not normalized:
         return True
     leak_tokens = {
-        "ask_user", "system_instruction", "tool_call", "function_call", "assistant", "system",
-        "<tool", "</tool", "json", "schema",
+        "ask_user",
+        "system_instruction",
+        "tool_call",
+        "function_call",
+        "assistant",
+        "system",
+        "<tool",
+        "</tool",
+        "json",
+        "schema",
     }
     if any(token in normalized for token in leak_tokens):
         return True
     # Common LLM placeholder/cop-out values that are not real trip inputs.
     placeholder_phrases = (
-        "not provided", "not specified", "unspecified", "departure city not provided",
-        "no preference provided", "user will provide", "to be determined",
+        "not provided",
+        "not specified",
+        "unspecified",
+        "departure city not provided",
+        "no preference provided",
+        "user will provide",
+        "to be determined",
     )
     return any(phrase in normalized for phrase in placeholder_phrases)
 
@@ -316,10 +407,19 @@ def _is_vague_dates(value: str) -> bool:
     if _looks_like_tool_leak(normalized):
         return True
     # Reject option-label artifacts that are not actual dates.
-    if "type them" in normalized or "i'll give" in normalized or "i will give" in normalized:
+    if (
+        "type them" in normalized
+        or "i'll give" in normalized
+        or "i will give" in normalized
+    ):
         return True
     # Accept explicit flexibility / undecided-but-real choices.
-    if normalized in {"flexible", "flexible / not sure yet", "not sure yet", "not decided yet"}:
+    if normalized in {
+        "flexible",
+        "flexible / not sure yet",
+        "not sure yet",
+        "not decided yet",
+    }:
         return False
     # Otherwise accept: user may have given real dates or a season/month.
     return False
@@ -333,9 +433,10 @@ def _missing_critical_fields(spec: TripSpec) -> list[str]:
     )
     if _is_generic_destination(spec.destination):
         missing.append("a destination")
-    if _is_vague_dates(spec.dates) or (suspicious and "travel dates or a clear trip length/time window" not in missing):
-        if "travel dates or a clear trip length/time window" not in missing:
-            missing.append("travel dates or a clear trip length/time window")
+    if "travel dates or a clear trip length/time window" not in missing and (
+        _is_vague_dates(spec.dates) or suspicious
+    ):
+        missing.append("travel dates or a clear trip length/time window")
     # Origin matters only when flights are actually being planned.
     if (SearchType.FLIGHTS in spec.search_plan and _is_generic_origin(spec.origin)) or (
         suspicious and _is_generic_origin(spec.origin)
@@ -378,18 +479,29 @@ def _query_mentions_destination(query: str) -> bool:
     return bool(stripped.strip())
 
 
-def _fallback_clarification_questions(spec: TripSpec, missing: list[str], *, original_query: str = "") -> list[ClarificationQuestion]:
+def _fallback_clarification_questions(
+    spec: TripSpec, missing: list[str], *, original_query: str = ""
+) -> list[ClarificationQuestion]:
     """Build deterministic clarification questions when the model skips asking.
 
     This keeps the UX conversational (ask, don't guess) even if the model
     returns a placeholder TripSpec instead of using ask_user.
     """
     questions: list[ClarificationQuestion] = []
-    suspicious = any(_looks_like_tool_leak(v) for v in (spec.destination, spec.origin, spec.dates))
+    suspicious = any(
+        _looks_like_tool_leak(v) for v in (spec.destination, spec.origin, spec.dates)
+    )
 
-    ask_destination = _is_generic_destination(spec.destination) or (suspicious and "a destination" in missing)
+    ask_destination = _is_generic_destination(spec.destination) or (
+        suspicious and "a destination" in missing
+    )
     # If the user already named a place in the query but the model dropped it, don't ask them to repeat it.
-    if ask_destination and original_query and _query_mentions_destination(original_query) and not _is_generic_destination(original_query):
+    if (
+        ask_destination
+        and original_query
+        and _query_mentions_destination(original_query)
+        and not _is_generic_destination(original_query)
+    ):
         ask_destination = False
 
     if ask_destination:
@@ -400,7 +512,9 @@ def _fallback_clarification_questions(spec: TripSpec, missing: list[str], *, ori
                 options=[],
             )
         )
-    if _is_vague_dates(spec.dates) or (suspicious and any("dates" in m for m in missing)):
+    if _is_vague_dates(spec.dates) or (
+        suspicious and any("dates" in m for m in missing)
+    ):
         questions.append(
             ClarificationQuestion(
                 id="dates",
@@ -411,9 +525,8 @@ def _fallback_clarification_questions(spec: TripSpec, missing: list[str], *, ori
                 ],
             )
         )
-    if (
-        (SearchType.FLIGHTS in spec.search_plan and _is_generic_origin(spec.origin))
-        or (suspicious and any("departure city" in m for m in missing))
+    if (SearchType.FLIGHTS in spec.search_plan and _is_generic_origin(spec.origin)) or (
+        suspicious and any("departure city" in m for m in missing)
     ):
         questions.append(
             ClarificationQuestion(
@@ -567,7 +680,9 @@ class PlanningSession:
                 "running",
                 "Applying your answers to the trip request…",
             )
-            prompt = _build_followup_prompt(self.query, self.context.clarification_history)
+            prompt = _build_followup_prompt(
+                self.query, self.context.clarification_history
+            )
             result = await self._run_agent(self.agents.orchestrator, prompt)
             return await self._handle_orchestrator_result(result)
 
@@ -617,7 +732,11 @@ class PlanningSession:
                     if not isinstance(q, ClarificationQuestion):
                         try:
                             q = ClarificationQuestion.model_validate(q)
-                        except Exception:  # noqa: BLE001
+                        except Exception:
+                            logger.debug(
+                                "Skipping invalid clarification question payload",
+                                exc_info=True,
+                            )
                             continue
                     if q.id in seen:
                         continue
@@ -626,9 +745,13 @@ class PlanningSession:
                 if cleaned:
                     return cleaned
         except Exception:  # noqa: BLE001
-            logger.warning("Dynamic clarification question generation failed; using fallback.")
+            logger.warning(
+                "Dynamic clarification question generation failed; using fallback."
+            )
 
-        return _fallback_clarification_questions(spec, missing, original_query=self.query)
+        return _fallback_clarification_questions(
+            spec, missing, original_query=self.query
+        )
 
     async def _handle_orchestrator_result(self, result: Any) -> PlanResponse:
         interruptions = list(getattr(result, "interruptions", None) or [])
@@ -666,7 +789,9 @@ class PlanningSession:
                         + "; ".join(missing)
                         + "."
                     )
-                    _emit(self.on_progress, "parse", "failed", "More trip details needed")
+                    _emit(
+                        self.on_progress, "parse", "failed", "More trip details needed"
+                    )
                     raise TravelPlanningError(message)
                 questions = await self._generate_clarification_questions(spec, missing)
                 self.context.clarification_rounds += 1
@@ -766,8 +891,6 @@ class PlanningSession:
             search_status=dict(self.context.search_status),
             search_notes=list(self.context.search_notes),
             usage=self.tracker.summary(),
-            flight_offers=list(self.context.flight_offers),
-            hotel_offers=list(self.context.hotel_offers),
         )
 
 

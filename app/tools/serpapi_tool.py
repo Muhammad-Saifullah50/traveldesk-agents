@@ -13,9 +13,8 @@ from app.providers.serpapi_search import SerpApiSearchProvider
 from app.tools.common import (
     ProviderError,
     claim_search,
-    explicit_iso_dates,
-    get_json,
     record_search_note,
+    resolve_travel_dates,
 )
 
 
@@ -49,10 +48,10 @@ async def search_flights(ctx: RunContextWrapper[TravelContext]) -> str:
             {"status": "skipped", "reason": "Flight search was already attempted."}
         )
 
-    dates = explicit_iso_dates(spec.dates)
+    dates = resolve_travel_dates(spec.dates)
     if not dates:
         context.search_status["flights"] = "skipped"
-        message = "Flight search skipped because the request did not include an explicit ISO travel date."
+        message = "Flight search skipped because the request did not include a recognizable travel date (use YYYY-MM-DD, e.g. 2027-01-07)."
         record_search_note(context, message)
         return json.dumps({"status": "skipped", "reason": message})
 
@@ -79,7 +78,6 @@ async def search_flights(ctx: RunContextWrapper[TravelContext]) -> str:
         record_search_note(context, message)
         return json.dumps({"status": "unavailable", "reason": message})
 
-    context.flight_offers = [offer.to_snapshot() for offer in offers]
     options = []
     for offer in offers[:3]:
         # preserve granular airport IDs when available in raw provider parsing by
@@ -88,22 +86,24 @@ async def search_flights(ctx: RunContextWrapper[TravelContext]) -> str:
         destination_airport = None
         # best-effort: extract from stored departure/arrival strings not possible; keep None when unknown
         # The provider normalizer can expose IDs in future; for now keep spec values only when explicit IDs were absent.
-        options.append({
-            "offer_id": offer.offer_id,
-            "airlines": offer.airlines,
-            "flight_numbers": offer.flight_numbers,
-            "departure": offer.departure,
-            "arrival": offer.arrival,
-            "origin_airport": origin_airport or spec.origin,
-            "destination_airport": destination_airport or spec.destination,
-            "duration_minutes": offer.duration_minutes,
-            "layovers": offer.layovers,
-            "price": float(offer.price) if offer.price is not None else None,
-            "currency": offer.currency,
-            "travel_class": offer.travel_class,
-            "departure_date": offer.departure_date,
-            "return_date": offer.return_date,
-        })
+        options.append(
+            {
+                "offer_id": offer.offer_id,
+                "airlines": offer.airlines,
+                "flight_numbers": offer.flight_numbers,
+                "departure": offer.departure,
+                "arrival": offer.arrival,
+                "origin_airport": origin_airport or spec.origin,
+                "destination_airport": destination_airport or spec.destination,
+                "duration_minutes": offer.duration_minutes,
+                "layovers": offer.layovers,
+                "price": float(offer.price) if offer.price is not None else None,
+                "currency": offer.currency,
+                "travel_class": offer.travel_class,
+                "departure_date": offer.departure_date,
+                "return_date": offer.return_date,
+            }
+        )
     context.flights_data = options
     if not options:
         context.search_status["flights"] = "no_results"
@@ -128,10 +128,10 @@ async def search_hotels(ctx: RunContextWrapper[TravelContext]) -> str:
             {"status": "skipped", "reason": "Hotel search was already attempted."}
         )
 
-    dates = explicit_iso_dates(spec.dates)
+    dates = resolve_travel_dates(spec.dates)
     if len(dates) < 2:
         context.search_status["hotels"] = "skipped"
-        message = "Hotel search skipped because explicit check-in and check-out dates were not supplied."
+        message = "Hotel search skipped because recognizable check-in and check-out dates were not supplied (use YYYY-MM-DD)."
         record_search_note(context, message)
         return json.dumps({"status": "skipped", "reason": message})
 
@@ -162,15 +162,18 @@ async def search_hotels(ctx: RunContextWrapper[TravelContext]) -> str:
         record_search_note(context, message)
         return json.dumps({"status": "unavailable", "reason": message})
 
-    context.hotel_offers = [offer.to_snapshot() for offer in offers]
     options = [
         {
             "offer_id": offer.offer_id,
             "name": offer.name,
             "rating": offer.rating,
             "review_count": offer.review_count,
-            "price_per_night": float(offer.price_per_night) if offer.price_per_night is not None else None,
-            "total_rate": float(offer.total_price) if offer.total_price is not None else None,
+            "price_per_night": float(offer.price_per_night)
+            if offer.price_per_night is not None
+            else None,
+            "total_rate": float(offer.total_price)
+            if offer.total_price is not None
+            else None,
             "currency": offer.currency,
             "check_in_date": offer.check_in_date,
             "check_out_date": offer.check_out_date,

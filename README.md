@@ -106,27 +106,11 @@ Use these in the web planner or `POST /plan/jobs`:
    `I want to plan a trip to Japan next spring for about a week. Keep it nice but not too expensive. I like food and culture.`
 
 2. **Full plan (all agents/searches + comprehensive brief):**
-   `Plan a trip from Karachi to Istanbul from 2026-11-10 to 2026-11-16 for 2 adults, mid-range budget. Interests: history, food, and waterfront neighborhoods. Include flights, hotels, top attractions, and local logistics/weather. Draft a complete day-by-day travel brief with price estimates and booking-ready options.`
+   `Plan a trip from Karachi to Istanbul from 2026-11-10 to 2026-11-16 for 2 adults, mid-range budget. Interests: history, food, and waterfront neighborhoods. Include flights, hotels, top attractions, and local logistics/weather. Draft a complete day-by-day travel brief with price estimates.`
 
 3. **No flights (hotels/attractions/logistics):**
    `My flights are already booked. Plan a 4-day Dubai trip from 2026-12-03 to 2026-12-07, luxury budget, interests: shopping, beaches, and modern architecture. Include hotel options, attractions, local transport/weather tips, and a polished itinerary.`
 
-## Demo booking API (no card / no paid booking APIs)
-
-Authenticated (Clerk bearer token) endpoints:
-
-- `POST /api/flights/bookings/demo` — demo flight booking. Requires `Idempotency-Key` header and a verified offer from a planned session. Body includes `session_id`, `offer_id`, `passenger`, optional `contact_email`, `offer_snapshot`.
-- `POST /api/hotels/bookings/demo` — demo hotel booking. Requires `Idempotency-Key` header. Body includes `session_id`, `offer_id`, `guest`, optional `contact_email`, `offer_snapshot`.
-- `GET /api/bookings/{reference_code}` — fetch booking status/snapshot (owner only).
-- `POST /api/bookings/{reference_code}/cancel` — cancel demo booking (owner only).
-
-Safety/behavior:
-- Planning/search agents are read-only; no booking happens during draft generation.
-- Booking requires explicit confirmation flow in agent/tooling and a deterministic `Idempotency-Key` (`sha256(session_id:booking_type:offer_id)`).
-- Duplicate idempotent requests return the existing booking and do not resend confirmation email.
-- Flight booking uses IATA sandbox when configured (`IATA_API_KEY`); falls back to a deterministic local mock on missing key/rate-limit/errors.
-- Hotel booking uses a deterministic mock provider.
-- Confirmation email is sent after DB commit via Twilio SendGrid (`SENDGRID_API_KEY`), then SMTP fallback, then console fallback. Subjects/bodies are labeled `[DEMO BOOKING]`.
 
 ## Current decisions
 

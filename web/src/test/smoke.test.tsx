@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
@@ -94,11 +94,9 @@ describe("request-to-results smoke path", () => {
       screen.getByRole("button", { name: /build my trip plan/i }),
     );
 
-    expect(
-      await screen.findByRole("heading", { name: "Kyoto in Spring" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Day 1" })).toBeInTheDocument();
-    expect(screen.getByText("Kyoto")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(smokeMocks.push).toHaveBeenCalledWith("/plan/job_smoke"),
+    );
     const jobPosts = fetchMock.mock.calls.filter(
       ([input, init]) =>
         String(input).endsWith("/plan/jobs") &&

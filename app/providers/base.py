@@ -91,8 +91,12 @@ class HotelOffer:
             "check_out_date": self.check_out_date,
             "rating": self.rating,
             "review_count": self.review_count,
-            "price_per_night": str(self.price_per_night) if self.price_per_night is not None else None,
-            "total_price": str(self.total_price) if self.total_price is not None else None,
+            "price_per_night": str(self.price_per_night)
+            if self.price_per_night is not None
+            else None,
+            "total_price": str(self.total_price)
+            if self.total_price is not None
+            else None,
             "currency": self.currency,
             "link": self.link,
         }

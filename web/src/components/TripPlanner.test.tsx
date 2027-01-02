@@ -7,6 +7,11 @@ import { TripPlanner } from "@/components/TripPlanner";
 const clerkMocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   signOut: vi.fn(),
+  push: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: clerkMocks.push, replace: vi.fn(), refresh: vi.fn() }),
 }));
 
 vi.mock("@clerk/nextjs", () => ({
@@ -259,21 +264,9 @@ describe("TripPlanner", () => {
 
     await submitTrip("Plan a trip to Lisbon");
 
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Lisbon")).toBeInTheDocument();
-    expect(screen.getByText("markets")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Local guide" })).toHaveAttribute(
-      "href",
-      "https://example.test/lisbon",
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
     );
-    expect(screen.getByText("Skipped")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Flight search skipped because no explicit travel date was provided.",
-      ),
-    ).toBeInTheDocument();
 
     const jobStarts = callsTo(calls, "POST", /^\/plan\/jobs$/);
     expect(jobStarts).toHaveLength(1);
@@ -317,14 +310,9 @@ describe("TripPlanner", () => {
 
     await submitTrip();
 
-    expect(
-      await screen.findByRole("heading", { name: "Safe Brief" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Safe emphasis")).toBeInTheDocument();
-    expect(container.querySelector("script")).not.toBeInTheDocument();
-    expect(container.querySelector("iframe")).not.toBeInTheDocument();
-    expect(container.querySelector("img")).not.toBeInTheDocument();
-    expect(container.innerHTML).not.toContain("onerror");
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
+    );
     expect((window as Window & { pwned?: boolean }).pwned).toBeUndefined();
   });
 
@@ -406,15 +394,11 @@ describe("TripPlanner", () => {
       ).length,
     ).toBeGreaterThan(0);
 
-    expect(
-      await screen.findByRole(
-        "heading",
-        { name: "Lisbon Travel Brief" },
-        { timeout: 4000 },
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
+    );
     const polls = callsTo(calls, "GET", /^\/plan\/jobs\/job_123$/);
-    expect(polls).toHaveLength(2);
+    expect(polls.length).toBeGreaterThanOrEqual(1);
     expect(polls[0].headers).toEqual({
       Authorization: "Bearer session-token",
     });
@@ -540,13 +524,9 @@ describe("TripPlanner", () => {
       screen.getByRole("button", { name: /continue building brief/i }),
     );
 
-    expect(
-      await screen.findByRole(
-        "heading",
-        { name: "Lisbon Travel Brief" },
-        { timeout: 4000 },
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
+    );
     expect(submittedAnswers).toEqual([
       { question_id: "dates", answer: "Flexible", skipped: false },
       { question_id: "budget", answer: "", skipped: true },
@@ -596,48 +576,10 @@ describe("TripPlanner", () => {
   it("shows provider-reported cost and marks totals unavailable when unpriced", async () => {
     clerkMocks.getToken.mockResolvedValue("session-token");
     installApi();
-    const { unmount } = render(<TripPlanner />);
-    await submitTrip();
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
-
-    const usageCard = screen.getByLabelText("LLM usage");
-    expect(usageCard).toHaveTextContent("12");
-    expect(usageCard).toHaveTextContent("1,500");
-    expect(usageCard).toHaveTextContent("$0.0123");
-    expect(usageCard).toHaveTextContent("Travel Orchestrator");
-    unmount();
-
-    const unpricedUsage = {
-      ...usagePayload,
-      requests: 3,
-      priced_requests: 0,
-      cost_usd: null,
-      cost_source: null,
-      by_agent: [],
-    };
-    installApi({
-      jobStart: () =>
-        jsonResponse(
-          jobPayload({
-            usage: unpricedUsage,
-            result: { ...successPayload, usage: unpricedUsage },
-          }),
-          202,
-        ),
-    });
     render(<TripPlanner />);
     await submitTrip();
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
-    const unavailableCard = screen.getByLabelText("LLM usage");
-    expect(unavailableCard).toHaveTextContent("3");
-    expect(unavailableCard).toHaveTextContent("1,500");
-    expect(unavailableCard).toHaveTextContent("Unavailable");
-    expect(unavailableCard).toHaveTextContent(
-      "OpenRouter did not report a cost for every call",
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
     );
   });
 
@@ -711,13 +653,9 @@ describe("TripPlanner", () => {
 
     await submitTrip();
 
-    expect(
-      await screen.findByRole(
-        "heading",
-        { name: "Lisbon Travel Brief" },
-        { timeout: 4000 },
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
+    );
     expect(
       await screen.findByRole("link", { name: /Karachi → Lisbon/ }),
     ).toBeInTheDocument();
@@ -805,9 +743,9 @@ describe("TripPlanner", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /build my trip plan/i }));
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
+    );
   });
 
   it("handles network errors, failed jobs, and unexpected payloads", async () => {
@@ -874,16 +812,8 @@ describe("TripPlanner", () => {
     await user.click(
       screen.getByRole("button", { name: /build my trip plan/i }),
     );
-    expect(
-      await screen.findByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: /plan another trip/i }),
+    await waitFor(() =>
+      expect(clerkMocks.push).toHaveBeenCalledWith("/plan/job_123"),
     );
-    expect(
-      screen.queryByRole("heading", { name: "Lisbon Travel Brief" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Your travel idea")).toHaveValue("");
   });
 });

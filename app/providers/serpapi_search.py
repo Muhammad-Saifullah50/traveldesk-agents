@@ -8,7 +8,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.providers.base import FlightOffer, FlightSearchParams, HotelOffer, HotelSearchParams
+from app.providers.base import (
+    FlightOffer,
+    FlightSearchParams,
+    HotelOffer,
+    HotelSearchParams,
+)
 from app.tools.common import ProviderError, get_json
 
 logger = logging.getLogger(__name__)
@@ -52,7 +57,9 @@ def _money(value: Any) -> Decimal | None:
 
 
 def _stable_offer_id(prefix: str, payload: dict[str, Any]) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
     return f"{prefix}_{digest}"
 
@@ -96,10 +103,18 @@ class SerpApiSearchProvider:
             for item in suggestions:
                 if not isinstance(item, dict):
                     continue
-                if item.get("type") == preferred and isinstance(item.get("id"), str) and item["id"].strip():
+                if (
+                    item.get("type") == preferred
+                    and isinstance(item.get("id"), str)
+                    and item["id"].strip()
+                ):
                     return item["id"].strip()
         for item in suggestions:
-            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip():
+            if (
+                isinstance(item, dict)
+                and isinstance(item.get("id"), str)
+                and item["id"].strip()
+            ):
                 return item["id"].strip()
         return candidate
 
@@ -109,7 +124,13 @@ class SerpApiSearchProvider:
 
         departure_id = await self._resolve_flights_location(params.origin)
         arrival_id = await self._resolve_flights_location(params.destination)
-        logger.info("Flight location resolve: %r -> %r, %r -> %r", params.origin, departure_id, params.destination, arrival_id)
+        logger.info(
+            "Flight location resolve: %r -> %r, %r -> %r",
+            params.origin,
+            departure_id,
+            params.destination,
+            arrival_id,
+        )
 
         async def _run(query: dict[str, str | int]) -> dict[str, Any]:
             return await get_json(
@@ -149,16 +170,23 @@ class SerpApiSearchProvider:
         for option in options[:5]:
             if not isinstance(option, dict):
                 continue
-            segments = [s for s in _as_list(option.get("flights")) if isinstance(s, dict)]
+            segments = [
+                s for s in _as_list(option.get("flights")) if isinstance(s, dict)
+            ]
             first = segments[0] if segments else {}
             last = segments[-1] if segments else {}
             dep = _as_dict(first.get("departure_airport"))
             arr = _as_dict(last.get("arrival_airport"))
-            airlines = list(dict.fromkeys(
-                s.get("airline", "") for s in segments if isinstance(s.get("airline"), str) and s.get("airline")
-            ))
+            airlines = list(
+                dict.fromkeys(
+                    s.get("airline", "")
+                    for s in segments
+                    if isinstance(s.get("airline"), str) and s.get("airline")
+                )
+            )
             flight_numbers = [
-                s["flight_number"] for s in segments
+                s["flight_number"]
+                for s in segments
                 if isinstance(s.get("flight_number"), str) and s.get("flight_number")
             ]
             layovers = [
@@ -191,14 +219,24 @@ class SerpApiSearchProvider:
                     return_date=params.return_date,
                     airlines=airlines,
                     flight_numbers=flight_numbers,
-                    departure=dep.get("time") if isinstance(dep.get("time"), str) else None,
-                    arrival=arr.get("time") if isinstance(arr.get("time"), str) else None,
-                    duration_minutes=option.get("total_duration") if isinstance(option.get("total_duration"), int) else None,
+                    departure=dep.get("time")
+                    if isinstance(dep.get("time"), str)
+                    else None,
+                    arrival=arr.get("time")
+                    if isinstance(arr.get("time"), str)
+                    else None,
+                    duration_minutes=option.get("total_duration")
+                    if isinstance(option.get("total_duration"), int)
+                    else None,
                     layovers=layovers,
                     price=price,
                     currency=params.currency,
-                    travel_class=first.get("travel_class") if isinstance(first.get("travel_class"), str) else None,
-                    booking_link=option.get("booking_token") if isinstance(option.get("booking_token"), str) else None,
+                    travel_class=first.get("travel_class")
+                    if isinstance(first.get("travel_class"), str)
+                    else None,
+                    booking_link=option.get("booking_token")
+                    if isinstance(option.get("booking_token"), str)
+                    else None,
                     raw={},
                 )
             )
@@ -226,7 +264,11 @@ class SerpApiSearchProvider:
         for item in properties[:5]:
             if not isinstance(item, dict):
                 continue
-            name = item.get("name") if isinstance(item.get("name"), str) else "Unknown hotel"
+            name = (
+                item.get("name")
+                if isinstance(item.get("name"), str)
+                else "Unknown hotel"
+            )
             total_price = _money(item.get("total_rate"))
             nightly = _money(item.get("rate_per_night"))
             identity = {
@@ -248,12 +290,18 @@ class SerpApiSearchProvider:
                     name=name,
                     check_in_date=params.check_in_date,
                     check_out_date=params.check_out_date,
-                    rating=float(item["overall_rating"]) if isinstance(item.get("overall_rating"), (int, float)) else None,
-                    review_count=int(item["reviews"]) if isinstance(item.get("reviews"), int) else None,
+                    rating=float(item["overall_rating"])
+                    if isinstance(item.get("overall_rating"), (int, float))
+                    else None,
+                    review_count=int(item["reviews"])
+                    if isinstance(item.get("reviews"), int)
+                    else None,
                     price_per_night=nightly,
                     total_price=total_price,
                     currency=params.currency,
-                    link=item.get("link") if isinstance(item.get("link"), str) else None,
+                    link=item.get("link")
+                    if isinstance(item.get("link"), str)
+                    else None,
                     raw={},
                 )
             )
